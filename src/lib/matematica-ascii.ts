@@ -278,6 +278,8 @@ function completarResolvente(s: string): string {
 /** Converte a matemática de uma fórmula (conteúdo entre $…$) para LaTeX válido. */
 export function asciiParaLatex(tex: string): string {
   let s = repararEscapes(tex);
+  // barras duplicadas antes de um comando ("\\\\times" de JSON escapado duas vezes)
+  s = s.replace(/\\\\(?=(?:times|frac|sqrt|pm|cdot|Delta|text|div|approx|neq|leq|geq|alpha|beta|theta|pi|mu|lambda|rightarrow)(?![a-z]))/g, "\\");
   // letras gregas e sqrt metidos em modo texto: \text{Delta}, \textDelta, \text{sqrt}
   s = s.replace(new RegExp(`\\\\(?:text|mathrm|textrm)\\s*\\{\\s*\\\\?(${GREGAS_ALT})\\s*\\}`, "g"), "\\$1");
   s = s.replace(new RegExp(`\\\\(?:text|mathrm|textrm)(${GREGAS_ALT})(?![A-Za-z])`, "g"), "\\$1");

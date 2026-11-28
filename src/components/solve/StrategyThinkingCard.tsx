@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { Brain, Eye, AlertTriangle, Lightbulb, Sparkles } from "lucide-react";
 
 import { MathText } from "@/components/MathText";
+import { paraTexto } from "@/lib/texto-ia";
 type Strategy = {
   ideia_principal?: unknown;
   observar_primeiro?: unknown;
@@ -10,15 +11,7 @@ type Strategy = {
   dica_motivacional?: unknown;
 };
 
-const toText = (value: unknown): string => {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) return value.map(toText).filter(Boolean).join("\n");
-  if (value && typeof value === "object") {
-    try { return JSON.stringify(value); } catch { return ""; }
-  }
-  return "";
-};
+const toText = (value: unknown): string => paraTexto(value, "\n");
 
 export default function StrategyThinkingCard({ data }: { data: Strategy }) {
   const items = [

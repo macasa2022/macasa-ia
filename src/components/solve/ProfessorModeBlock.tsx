@@ -3,6 +3,8 @@ import { GraduationCap, BookOpen, CheckCircle2, ChevronDown, ChevronUp } from "l
 import { useState } from "react";
 
 import { MathText } from "@/components/MathText";
+import { itensDaResposta, paraTexto } from "@/lib/texto-ia";
+import RespostaFinal from "@/components/solve/RespostaFinal";
 type Step = {
   numero: number;
   titulo: string;
@@ -16,25 +18,13 @@ type ProfessorData = {
   contexto_teorico?: string;
   definicoes?: string[];
   passos?: Step[];
-  resposta_final?: string;
-  unidade?: string;
+  resposta_final?: unknown;
+  unidade?: unknown;
   verificacao?: string;
   para_aprofundar?: string;
 };
 
-const toText = (value: unknown) => {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) return value.map(toText).filter(Boolean).join(", ");
-  if (value && typeof value === "object") {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return "";
-    }
-  }
-  return "";
-};
+const toText = (value: unknown): string => paraTexto(value, ", ");
 
 export default function ProfessorModeBlock({ data }: { data: ProfessorData }) {
   const [expandedSteps, setExpanded] = useState<Record<number, boolean>>({});
@@ -42,8 +32,7 @@ export default function ProfessorModeBlock({ data }: { data: ProfessorData }) {
   const definicoes = Array.isArray(data.definicoes) ? data.definicoes.map(toText).filter(Boolean) : [];
   const passos = Array.isArray(data.passos) ? data.passos.filter((step) => !!step && typeof step === "object") : [];
   const contextoTeorico = toText(data.contexto_teorico);
-  const respostaFinal = toText(data.resposta_final);
-  const unidade = toText(data.unidade);
+  const respostas = itensDaResposta(data.resposta_final, data.unidade);
   const verificacao = toText(data.verificacao);
   const paraAprofundar = toText(data.para_aprofundar);
 
@@ -128,13 +117,13 @@ export default function ProfessorModeBlock({ data }: { data: ProfessorData }) {
       })}
 
       {/* Final result */}
-      {respostaFinal && (
+      {respostas.length > 0 && (
         <div className="bg-card rounded-xl border border-border/50 shadow-card p-4">
           <div className="flex items-center gap-3 p-3 rounded-xl bg-gradient-to-r from-indigo-500/10 to-primary/5 border border-indigo-500/20">
             <CheckCircle2 className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
             <div>
               <div className="text-xs font-medium text-muted-foreground">RESULTADO</div>
-              <div className="text-lg font-bold"><MathText text={respostaFinal} /> {unidade && <span className="text-sm font-normal">(<MathText text={unidade} />)</span>}</div>
+              <RespostaFinal itens={respostas} />
             </div>
           </div>
           {verificacao && <p className="text-sm mt-2 text-muted-foreground"><MathText text={verificacao} /></p>}

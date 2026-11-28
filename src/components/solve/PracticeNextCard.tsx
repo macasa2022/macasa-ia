@@ -4,6 +4,7 @@ import { Dumbbell, ArrowUp, ArrowDown, Equal, HelpCircle, BookOpen, AlertTriangl
 import { Button } from "@/components/ui/button";
 
 import { MathText } from "@/components/MathText";
+import { paraTexto } from "@/lib/texto-ia";
 type PracticeData = {
   exercicios_semelhantes?: { enunciado: string; dificuldade: string }[];
   exercicio_facil?: { enunciado: string };
@@ -13,19 +14,7 @@ type PracticeData = {
   erros_comuns?: string[];
 };
 
-const toText = (value: unknown) => {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) return value.map(toText).filter(Boolean).join(", ");
-  if (value && typeof value === "object") {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return "";
-    }
-  }
-  return "";
-};
+const toText = (value: unknown): string => paraTexto(value, ", ");
 
 export default function PracticeNextCard({
   data,

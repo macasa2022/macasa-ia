@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "avaliar:modelos": "npx --yes tsx scripts/avaliar-modelos.ts"
+    "avaliar:modelos": "npx --yes tsx scripts/avaliar-modelos.ts",
+    "verificar:formulas": "npx --yes tsx scripts/verificar-formulas.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

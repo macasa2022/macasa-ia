@@ -23,6 +23,7 @@ import { fileToCompressedDataUrl } from "@/lib/image";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { MathText } from "@/components/MathText";
+import { recuperarJson } from "@/lib/texto-ia";
 const subjects = [
   { id: "Matemática", icon: BookOpen, color: "text-blue-600 dark:text-blue-400" },
   { id: "Física", icon: Atom, color: "text-emerald-600 dark:text-emerald-400" },
@@ -395,19 +396,21 @@ export default function SolvePage() {
                     </>
                   )}
                   {(sol.raw || (!hasPassos && !["solve_hint", "solve_training"].includes(mode))) && (() => {
-                    // Try to recover structured data from raw content
-                    let recovered: any = null;
-                    if (typeof sol.raw === "string") {
-                      try {
-                        const jsonMatch = sol.raw.match(/\{[\s\S]*\}/);
-                        if (jsonMatch) recovered = JSON.parse(jsonMatch[0]);
-                      } catch { /* ignore */ }
-                    }
+                    // Resposta que o servidor não conseguiu ler: tenta recuperar o JSON (mesmo cortado a meio)
+                    const recuperada = recuperarJson(sol.raw);
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- formato livre vindo da IA
+                    const recovered = recuperada?.dados as any;
                     if (recovered && Array.isArray(recovered.passos) && recovered.passos.length > 0) {
                       return (
                         <>
                           <StepByStepSolution steps={recovered.passos} />
-                          <ValidationSummaryCard data={recovered} />
+                          {recuperada?.cortada ? (
+                            <p className="text-sm text-muted-foreground px-1">
+                              A explicação veio incompleta: mostramos os passos que chegaram. Carrega em «Analisar Exercício» para a obter completa.
+                            </p>
+                          ) : (
+                            <ValidationSummaryCard data={recovered} />
+                          )}
                         </>
                       );
                     }

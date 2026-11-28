@@ -82,3 +82,23 @@ describe("ecrã: resposta com várias partes", () => {
     semJson(container);
   });
 });
+
+import { recuperarJson } from "@/lib/texto-ia";
+describe("recuperarJson (respostas que o servidor não leu)", () => {
+  const passo = (n: number) => `{"numero": ${n}, "titulo": "Passo ${n}", "calculo": "$\\Delta = 64$"}`;
+  it("JSON completo com barras de LaTeX por escapar", () => {
+    expect(recuperarJson(`{"passos": [${passo(1)}], "resposta_final": "$x = 1$"}`)).toMatchObject({ cortada: false, dados: { resposta_final: "$x = 1$" } });
+  });
+  it("cortado a meio: fica com os passos completos", () => {
+    const r = recuperarJson(`{"passos": [${passo(1)}, ${passo(2)}, {"numero": 3, "titulo": "Ide`);
+    expect(r?.cortada).toBe(true);
+    expect((r?.dados.passos as unknown[]).length).toBe(2);
+  });
+  it("só a lista de passos", () => {
+    expect((recuperarJson(`[${passo(1)}]`)?.dados.passos as unknown[]).length).toBe(1);
+  });
+  it("sem nada aproveitável", () => {
+    expect(recuperarJson(`{"passos": [ {"numero": 1, "tit`)).toBeNull();
+    expect(recuperarJson("texto normal")).toBeNull();
+  });
+});

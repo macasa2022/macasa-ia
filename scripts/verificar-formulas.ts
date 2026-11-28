@@ -13,7 +13,7 @@
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { partesMathText } from "../src/lib/math-text.ts";
-import { itensDaResposta } from "../src/lib/texto-ia.ts";
+import { itensDaResposta, recuperarJson } from "../src/lib/texto-ia.ts";
 
 type Problema = { categoria: string; exemplo: string };
 
@@ -80,7 +80,26 @@ const problemas = new Map<string, string[]>();
 let verificados = 0;
 const registar = (lista: Problema[]) => lista.forEach((p) => problemas.set(p.categoria, [...(problemas.get(p.categoria) ?? []), p.exemplo]));
 
-for (const item of dados) {
+let recuperadas = 0, incompletas = 0;
+// Respostas que o servidor não conseguiu ler ({ raw: "…" }): o ecrã tenta recuperá-las (recuperarJson);
+// as recuperadas são verificadas como as outras; as restantes mostram só um aviso ao aluno (não há código à vista).
+function substituirRaw(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(substituirRaw);
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    if (typeof o.raw === "string") {
+      const r = recuperarJson(o.raw);
+      if (r) { recuperadas++; return substituirRaw(r.dados); }
+      incompletas++;
+      return {};
+    }
+    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, substituirRaw(x)]));
+  }
+  return v;
+}
+
+for (const original of dados) {
+  const item = substituirRaw(original);
   percorrer(item, (v, chave) => {
     // textos e objetos/listas "planos" (só com valores simples): é o que os cartões recebem num campo
     const plano = v && typeof v === "object" && Object.values(v as object).every((x) => x == null || typeof x !== "object");
@@ -102,6 +121,8 @@ for (const item of dados) {
 }
 
 console.log(`\nVerificação da escrita das respostas: ${dados.length} respostas, ${verificados} campos verificados.`);
+if (recuperadas || incompletas)
+  console.log(`Respostas que o servidor não conseguiu ler: ${recuperadas} recuperadas pelo ecrã (verificadas acima), ${incompletas} sem conteúdo aproveitável (o aluno vê só o aviso para tentar outra vez).`);
 if (problemas.size === 0) {
   console.log("✔ Nenhum problema encontrado (0 a vermelho, 0 com $/LaTeX/JSON à vista, 0 operações por extenso nas fórmulas).\n");
   process.exit(0);

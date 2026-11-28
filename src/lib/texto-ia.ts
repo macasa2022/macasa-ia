@@ -1,3 +1,4 @@
+import { fixLatexEscapes } from "../../supabase/functions/_shared/ai-json";
 // Conversão dos campos que a IA devolve em JSON para texto legível.
 // Os modelos pequenos às vezes devolvem um objeto ou uma lista onde se pedia texto
 // (ex.: resposta_final = {"num_atomos_O": "18.066 \\times 10^{23}", "num_atomos_N": "…"}),
@@ -105,4 +106,54 @@ export function itensDaResposta(resposta: unknown, unidade: unknown): ItemRespos
   if (!valor) return [];
   const textoUnidade = objUnidade ? Object.values(objUnidade).map((u) => paraTexto(u, ", ")).filter(Boolean)[0] : paraTexto(unidade, ", ");
   return [{ valor, unidade: textoUnidade || undefined }];
+}
+
+// ---------- respostas em JSON que o servidor não conseguiu ler ----------
+
+
+/**
+ * Tenta ler o JSON de uma resposta que veio em "raw" (o servidor não a conseguiu ler).
+ * 1) barras de LaTeX por escapar; 2) resposta cortada a meio (limite de tokens ou ciclo):
+ *    fica-se com os elementos completos que chegaram e fecham-se as chavetas/parênteses retos.
+ * Devolve { dados, cortada } ou null.
+ */
+export function recuperarJson(raw: unknown): { dados: Record<string, unknown>; cortada: boolean } | null {
+  if (typeof raw !== "string") return null;
+  let s = fixLatexEscapes(raw.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim());
+  if (s.startsWith("[")) s = `{"passos": ${s}}`; // veio só a lista de passos
+  const ini = s.indexOf("{");
+  if (ini < 0) return null;
+  const objeto = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+  try {
+    const fim = s.lastIndexOf("}");
+    const d = objeto(JSON.parse(s.slice(ini, fim + 1)));
+    if (d) return { dados: d, cortada: false };
+  } catch { /* cortada: tenta abaixo */ }
+  // percorre o texto e guarda o último ponto seguro: logo a seguir a um elemento completo de uma lista
+  const pilha: string[] = [];
+  let emTexto = false, escape = false, corte = -1, pilhaNoCorte: string[] = [];
+  for (let i = ini; i < s.length; i++) {
+    const c = s[i];
+    if (emTexto) {
+      if (escape) escape = false;
+      else if (c === "\\") escape = true;
+      else if (c === '"') emTexto = false;
+      continue;
+    }
+    if (c === '"') emTexto = true;
+    else if (c === "{" || c === "[") pilha.push(c);
+    else if (c === "}" || c === "]") {
+      pilha.pop();
+      if (pilha[pilha.length - 1] === "[" && pilha.length >= 2) { corte = i; pilhaNoCorte = [...pilha]; }
+      if (pilha.length === 0) break;
+    }
+  }
+  if (corte < 0) return null;
+  const fecho = pilhaNoCorte.reverse().map((c) => (c === "{" ? "}" : "]")).join("");
+  try {
+    const d = objeto(JSON.parse(s.slice(ini, corte + 1) + fecho));
+    return d ? { dados: d, cortada: true } : null;
+  } catch {
+    return null;
+  }
 }

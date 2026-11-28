@@ -2,6 +2,7 @@ import * as React from 'npm:react@18.3.1'
 import { renderAsync } from 'npm:@react-email/components@0.0.22'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { TEMPLATES } from '../_shared/transactional-email-templates/registry.ts'
+import { ORIGEM_PERMITIDA, dentroDoLimite, eChamadaDoServidor, limparDadosTemplate, politicaEmail } from '../_shared/seguranca.ts'
 
 // Remetente por omissão (o EMAIL_FROM do .env tem prioridade, ver _shared/send-email.ts).
 const SITE_NAME = "MACASA IA"
@@ -9,7 +10,7 @@ const SENDER_DOMAIN = "logicpathways.online"
 const FROM_DOMAIN = "logicpathways.online"
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': ORIGEM_PERMITIDA,
   'Access-Control-Allow-Headers':
     'authorization, x-client-info, apikey, content-type',
 }
@@ -23,9 +24,12 @@ function generateToken(): string {
     .join('')
 }
 
-// Auth note: this function uses verify_jwt = true in config.toml, so Supabase's
-// gateway validates the caller's JWT (anon or service_role) before the request
-// reaches this code. No in-function auth check is needed.
+// Autorização (o verify_jwt do gateway aceita a chave anónima, por isso NÃO chega):
+//  - o servidor (service role, ex.: decide-subject-change) pode enviar qualquer template;
+//  - um aluno com sessão só pode pedir os templates de confirmação (sempre para o próprio email)
+//    e a notificação ao administrador (destinatário fixo), até 5 emails por hora;
+//  - sem sessão: 401. Ver politicaEmail em _shared/seguranca.ts.
+const EMAILS_POR_HORA = 5
 
 Deno.serve(async (req) => {
   // Handle CORS preflight
@@ -60,7 +64,7 @@ Deno.serve(async (req) => {
     messageId = crypto.randomUUID()
     idempotencyKey = body.idempotencyKey || body.idempotency_key || messageId
     if (body.templateData && typeof body.templateData === 'object') {
-      templateData = body.templateData
+      templateData = limparDadosTemplate(body.templateData)
     }
   } catch {
     return new Response(
@@ -89,7 +93,7 @@ Deno.serve(async (req) => {
     console.error('Template not found in registry', { templateName })
     return new Response(
       JSON.stringify({
-        error: `Template '${templateName}' not found. Available: ${Object.keys(TEMPLATES).join(', ')}`,
+        error: 'Template not found',
       }),
       {
         status: 404,
@@ -98,10 +102,32 @@ Deno.serve(async (req) => {
     )
   }
 
-  // Resolve effective recipient: template-level `to` takes precedence over
-  // the caller-provided recipientEmail. This allows notification templates
-  // to always send to a fixed address (e.g., site owner from env var).
-  const effectiveRecipient = template.to || recipientEmail
+  // Quem pode enviar este template, e para quem (o destinatário pedido pelo browser é ignorado)
+  const authHeader = req.headers.get('Authorization')
+  const servidor = eChamadaDoServidor(authHeader)
+  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey)
+  let emailUtilizador: string | null = null
+  let idUtilizador: string | null = null
+  if (!servidor && authHeader?.startsWith('Bearer ')) {
+    const { data } = await supabaseAdmin.auth.getUser(authHeader.slice(7).trim())
+    emailUtilizador = data?.user?.email ?? null
+    idUtilizador = data?.user?.id ?? null
+  }
+  const politica = politicaEmail({
+    servidor, emailUtilizador, template: templateName,
+    destinatarioFixo: template.to ?? null, destinatarioPedido: recipientEmail ?? null,
+  })
+  if (!politica.permitido) {
+    return new Response(JSON.stringify({ error: politica.motivo }), {
+      status: politica.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+  if (!servidor && !(await dentroDoLimite(supabaseAdmin, `email:${idUtilizador}`, EMAILS_POR_HORA, 3600))) {
+    return new Response(JSON.stringify({ error: 'Demasiados emails. Tenta mais tarde.' }), {
+      status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+  const effectiveRecipient = politica.destinatario
 
   if (!effectiveRecipient) {
     return new Response(

@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { sendEmail } from "../_shared/send-email.ts";
+import { ORIGEM_PERMITIDA, respostaErroInterno } from "../_shared/seguranca.ts";
 
 // Uma sessão ativa por conta, com transferência segura entre dispositivos.
 //
@@ -18,7 +19,7 @@ const INACTIVITY_MIN = Number(Deno.env.get("SESSION_INACTIVITY_MIN") || "60");
 const MAX_HOURS = Number(Deno.env.get("SESSION_MAX_HOURS") || "12");
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ORIGEM_PERMITIDA,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 const json = (body: unknown, status = 200) =>
@@ -163,6 +164,6 @@ Deno.serve(async (req) => {
     return json({ error: "Ação inválida" }, 400);
   } catch (e) {
     console.error("[session-guard]", e);
-    return json({ error: e instanceof Error ? e.message : "Erro" }, 500);
+    return respostaErroInterno("session-guard", e, corsHeaders);
   }
 });

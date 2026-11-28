@@ -141,6 +141,20 @@ Em modo de teste o Stripe não envia emails reais aos clientes.
 | `DEV_LOG_OTP` | `true` só em local — mostra o código OTP nos logs |
 | `STRIPE_SECRET_KEY`, `STRIPE_PREMIUM_PRICE_ID` | Pagamentos |
 | `SESSION_INACTIVITY_MIN`, `SESSION_MAX_HOURS` | Expiração das sessões |
+| `CORS_ORIGIN` | Produção: o domínio do site (única origem aceite). Vazio em local = qualquer origem |
+| `STRIPE_WEBHOOK_SECRET` | Segredo `whsec_…` do webhook do Stripe (função `stripe-webhook`) |
+| `IA_PEDIDOS_POR_HORA` | Chamadas à IA por conta e por hora (omissão 120; um exercício usa até 4) |
+| `IA_TIMEOUT_S` | Tempo máximo de resposta da IA em segundos (omissão 300) |
+
+## Verificações antes de cada push
+
+```
+npm test                       # testes unitários (inclui as regras de segurança)
+npm run verificar:formulas     # escrita de TODAS as respostas guardadas
+npm run testar:seguranca       # ataques da auditoria contra o Supabase local (precisa do terminal 1 a correr)
+```
+
+Depois de puxar uma migração nova: `npx supabase migration up` (antes de testar as funções).
 
 ## Limitações conhecidas em local
 
@@ -156,3 +170,5 @@ Em modo de teste o Stripe não envia emails reais aos clientes.
 - Migrar utilizadores/dados existentes.
 - Alojar o frontend (Vercel/Netlify) e apontar o domínio logicpathways.online.
 - Colocar a imagem de partilha em `public/og-image.webp`.
+- Segurança (ver `docs/SEGURANCA.md`): `CORS_ORIGIN`, webhook do Stripe, cabeçalhos HTTPS/CSP no alojamento,
+  desativar o projeto Supabase antigo da Lovable, confirmação de email e proteção de passwords no Auth.

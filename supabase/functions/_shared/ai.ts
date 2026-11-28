@@ -85,11 +85,29 @@ async function callOllama(messages: OpenAIMessage[], maxTokens: number, stream: 
   try {
     return await callOllamaOnce(messages, maxTokens, stream, json);
   } catch (err) {
-    const retryable = err instanceof AIError && err.status >= 500 && err.status !== 503;
+    const retryable = err instanceof AIError && err.status >= 500 && err.status !== 503 && err.status !== 504; // 504 = tempo esgotado: não repetir
     if (!retryable) throw err;
     console.warn("Ollama falhou ao carregar o modelo; nova tentativa dentro de 2 s…");
     await new Promise((r) => setTimeout(r, 2000));
     return await callOllamaOnce(messages, maxTokens, stream, json);
+  }
+}
+
+// Tempo máximo até a IA começar a responder (cabeçalhos). Num pedido JSON (sem streaming) o Ollama só
+// responde no fim, por isso este é também o tempo máximo da resposta. Fica abaixo do limite das Edge
+// Functions (~400 s) para o aluno receber um aviso em vez de um pedido pendurado. IA_TIMEOUT_S no .env.
+const IA_TIMEOUT_MS = Number(Deno.env.get("IA_TIMEOUT_S") || "300") * 1000;
+
+export async function fetchComTempoLimite(url: string, init: RequestInit, ms = IA_TIMEOUT_MS): Promise<Response> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } catch (err) {
+    if (ctrl.signal.aborted) throw new AIError(504, `A IA demorou mais de ${Math.round(ms / 1000)} s a responder.`);
+    throw err;
+  } finally {
+    clearTimeout(t); // o corpo de uma resposta em streaming continua a chegar depois disto
   }
 }
 
@@ -99,7 +117,7 @@ let thinkUnsupported = false;
 async function callOllamaOnce(messages: OpenAIMessage[], maxTokens: number, stream: boolean, json: boolean) {
   const { url, model, numCtx, think } = getConfig();
   const send = (withThink: boolean) =>
-    fetch(`${url}/api/chat`, {
+    fetchComTempoLimite(`${url}/api/chat`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -123,6 +141,7 @@ async function callOllamaOnce(messages: OpenAIMessage[], maxTokens: number, stre
       }
     }
   } catch (err) {
+    if (err instanceof AIError) throw err;
     console.error(`Ollama inacessível em ${url}:`, err);
     throw new AIError(503, `Ollama inacessível em ${url}. O Ollama está aberto?`);
   }

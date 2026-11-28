@@ -31,7 +31,8 @@ function convertImage(url: string) {
       source: { type: "base64", media_type: m[1] === "image/jpg" ? "image/jpeg" : m[1], data: m[2] },
     };
   }
-  return { type: "image", source: { type: "url", url } };
+  // Só imagens enviadas pelo aluno (data:image/…;base64). URLs externos não são aceites.
+  throw new AIError(400, "Imagem inválida");
 }
 
 function convertContent(content: string | OpenAIContentPart[]) {
@@ -75,7 +76,11 @@ export class AIError extends Error {
 
 async function callAnthropic(body: Record<string, unknown>) {
   const { apiKey } = getConfig();
+  const ms = Number(Deno.env.get("IA_TIMEOUT_S") || "300") * 1000;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms); // tempo máximo até começar a responder
   const resp = await fetch(ANTHROPIC_URL, {
+    signal: ctrl.signal,
     method: "POST",
     headers: {
       "x-api-key": apiKey,
@@ -83,7 +88,10 @@ async function callAnthropic(body: Record<string, unknown>) {
       "content-type": "application/json",
     },
     body: JSON.stringify(body),
-  });
+  }).catch((err) => {
+    if (ctrl.signal.aborted) throw new AIError(504, `A IA demorou mais de ${Math.round(ms / 1000)} s a responder.`);
+    throw err;
+  }).finally(() => clearTimeout(t));
   if (!resp.ok) {
     const text = await resp.text();
     console.error("Anthropic error:", resp.status, text);

@@ -1,5 +1,6 @@
 import katex from "katex";
 import { asciiParaLatex, corrigirDolaresSoltos, envolverMatematicaAscii, repararEscapes } from "@/lib/matematica-ascii";
+import { paraTexto } from "@/lib/texto-ia";
 
 // Divide o texto da IA em texto normal e fórmulas já em HTML do KaTeX. Usado pelo componente MathText
 // e pela verificação das respostas guardadas (ver docs ou testes).
@@ -49,7 +50,8 @@ export type ParteMathText = { kind: "text"; value: string } | { kind: "math"; ht
 /** Divide o texto da IA em partes de texto e fórmulas já em HTML do KaTeX (usado pelo componente e pela verificação). */
 export function partesMathText(text: unknown): ParteMathText[] {
   // 1) escapes estragados e $ esquecidos; 2) fórmulas soltas no texto passam a \(…\); 3) comandos LaTeX que sobrarem.
-  const base = corrigirDolaresSoltos(repararEscapes(text == null ? "" : String(text)));
+  // objetos/listas (ou JSON dentro de uma string) passam a texto legível em vez de JSON em bruto
+  const base = corrigirDolaresSoltos(repararEscapes(paraTexto(text)));
   const comAscii = base.split(MATH).map((p, i) => (i % 2 === 0 ? envolverMatematicaAscii(p) : p)).join("");
   const s = delimitarLatexSolto(comAscii);
   return s.split(MATH).map((part, i): ParteMathText => {

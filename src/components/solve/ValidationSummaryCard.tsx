@@ -2,31 +2,20 @@ import { motion } from "framer-motion";
 import { CheckCircle, ShieldCheck, HelpCircle } from "lucide-react";
 
 import { MathText } from "@/components/MathText";
+import { itensDaResposta, paraTexto } from "@/lib/texto-ia";
+import RespostaFinal from "@/components/solve/RespostaFinal";
 type Validation = {
-  resposta_final?: string;
-  unidade?: string;
+  resposta_final?: unknown;
+  unidade?: unknown;
   verificacao?: string;
   interpretacao?: string;
   faz_sentido?: string;
 };
 
-const toText = (value: unknown) => {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) return value.map(toText).filter(Boolean).join(", ");
-  if (value && typeof value === "object") {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return "";
-    }
-  }
-  return "";
-};
+const toText = (value: unknown): string => paraTexto(value, ", ");
 
 export default function ValidationSummaryCard({ data }: { data: Validation }) {
-  const respostaFinal = toText(data.resposta_final);
-  const unidade = toText(data.unidade);
+  const respostas = itensDaResposta(data.resposta_final, data.unidade);
   const verificacao = toText(data.verificacao);
   const interpretacao = toText(data.interpretacao);
   const fazSentido = toText(data.faz_sentido);
@@ -47,15 +36,12 @@ export default function ValidationSummaryCard({ data }: { data: Validation }) {
 
       <div className="p-4 space-y-3">
         {/* Final answer */}
-        {respostaFinal && (
+        {respostas.length > 0 && (
           <div className="flex items-center gap-3 p-4 rounded-xl bg-gradient-to-r from-primary/10 to-primary/5 border border-primary/20">
             <CheckCircle className="w-6 h-6 text-primary shrink-0" />
             <div>
               <div className="text-xs font-medium text-muted-foreground">RESPOSTA FINAL</div>
-              <div className="text-lg font-bold text-primary">
-                <MathText text={respostaFinal} />
-                {unidade && <span className="text-sm font-normal ml-1">(<MathText text={unidade} />)</span>}
-              </div>
+              <RespostaFinal itens={respostas} className="text-primary" />
             </div>
           </div>
         )}

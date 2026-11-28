@@ -3,6 +3,7 @@ import { CheckCircle2, ChevronDown, ChevronUp, Lightbulb } from "lucide-react";
 import { useState } from "react";
 
 import { MathText } from "@/components/MathText";
+import { paraTexto } from "@/lib/texto-ia";
 type Step = {
   numero: number;
   titulo: string;
@@ -14,19 +15,7 @@ type Step = {
   nota_teorica?: string;
 };
 
-const toText = (value: unknown) => {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) return value.map(toText).filter(Boolean).join(", ");
-  if (value && typeof value === "object") {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return "";
-    }
-  }
-  return "";
-};
+const toText = (value: unknown): string => paraTexto(value, ", ");
 
 export default function StepByStepSolution({ steps }: { steps: Step[] }) {
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});

@@ -3,9 +3,10 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { AIError, completeText, streamOpenAICompatible } from "../_shared/ai.ts";
 import { CHAT_MAX_TOKENS, LANG_RULE, RETRY_RULE, SOLVE_MAX_TOKENS, STUDY_PLAN_MAX_TOKENS, SYSTEM_PROMPTS, chatSystemPrompt, solveSystemPrompt } from "../_shared/prompts.ts";
 import { cleanPractice, jsonComNovaTentativa } from "../_shared/ai-json.ts";
+import { ORIGEM_PERMITIDA, dentroDoLimite, respostaErroInterno, validarExercicio, validarImagem, validarMensagens } from "../_shared/seguranca.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ORIGEM_PERMITIDA,
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type, x-device-id, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
@@ -20,6 +21,8 @@ function canonicalSubject(v: unknown): string | null {
 
 const SESSION_INACTIVITY_MIN = Number(Deno.env.get("SESSION_INACTIVITY_MIN") || "60");
 const SESSION_MAX_HOURS = Number(Deno.env.get("SESSION_MAX_HOURS") || "12");
+// Tecto de chamadas à IA por conta e por hora (todos os planos; um exercício usa até 4 chamadas).
+const IA_PEDIDOS_POR_HORA = Number(Deno.env.get("IA_PEDIDOS_POR_HORA") || "120");
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -32,6 +35,8 @@ function aiErrorResponse(err: unknown) {
     if (err.status === 429) return json("Demasiados pedidos. Aguarda um momento.", 429);
     if (err.status === 402) return json("Créditos esgotados.", 402);
     if (err.status === 503) return json("A IA local não está disponível. Confirma que o Ollama está aberto.", 503);
+    if (err.status === 504) return json("A IA está a demorar demasiado. Tenta outra vez daqui a pouco.", 504);
+    if (err.status === 400) return json("Pedido inválido para a IA.", 400);
   }
   console.error("AI error:", err);
   return json("Erro na IA", 500);
@@ -78,16 +83,36 @@ serve(async (req) => {
     });
     const isAdmin = !!isAdminData;
 
-    const body = await req.json();
-    const { messages, mode, exercise, imageBase64 } = body;
-    let year: string | undefined = body.year;
-    let subject: string | undefined = body.subject;
+    let body: Record<string, unknown>;
+    try {
+      body = await req.json();
+    } catch {
+      return jsonResponse({ error: "Pedido inválido." }, 400);
+    }
+    const mode = typeof body.mode === "string" ? body.mode : undefined;
+    // Tudo o que vem do browser é validado aqui: só mensagens de aluno/assistente (nunca "system"), tamanhos limitados.
+    const vMsgs = validarMensagens(body.messages);
+    if (!vMsgs.ok) return jsonResponse({ error: vMsgs.erro }, vMsgs.status);
+    const vEx = validarExercicio(body.exercise);
+    if (!vEx.ok) return jsonResponse({ error: vEx.erro }, vEx.status);
+    const vImg = validarImagem(body.imageBase64);
+    if (!vImg.ok) return jsonResponse({ error: vImg.erro }, vImg.status);
+    const messages = vMsgs.valor;
+    const exercise = vEx.valor;
+    const imageBase64 = vImg.valor;
+    let year: string | undefined = typeof body.year === "string" ? body.year.slice(0, 40) : undefined;
+    let subject: string | undefined = typeof body.subject === "string" ? body.subject.slice(0, 40) : undefined;
 
     // CONTA SUSPENSA (decisão manual de um admin)
     const { data: suspension } = await adminClient
       .from("account_suspensions").select("reason").eq("user_id", user.id).maybeSingle();
     if (suspension) {
       return jsonResponse({ error: "A tua conta está suspensa. Contacta o suporte.", code: "suspended" }, 403);
+    }
+
+    // LIMITE DE TAXA por conta (todos os planos): protege a IA contra abuso ou ciclos
+    if (!(await dentroDoLimite(adminClient, `ia:${user.id}`, IA_PEDIDOS_POR_HORA, 3600))) {
+      return jsonResponse({ error: "Fizeste muitos pedidos na última hora. Aguarda um pouco e tenta outra vez.", code: "rate_limited" }, 429);
     }
 
     // UMA SESSÃO ATIVA: se a conta estiver ativa noutro navegador, este não usa a IA
@@ -138,12 +163,16 @@ serve(async (req) => {
     // 5 perguntas e depois 20h de espera. Os vários passos de um mesmo exercício
     // (mesmo session_id) contam como uma única pergunta.
     if (!isPremiumUser) {
-      const sessionId = typeof body.session_id === "string" ? body.session_id.slice(0, 64) : null;
+      const sessionId = typeof body.session_id === "string" ? (body.session_id as string).slice(0, 64) : null;
       const { data: quota, error: quotaError } = await adminClient.rpc("consume_question", {
         _user_id: user.id,
         _session: sessionId,
       });
-      if (quotaError) console.error("consume_question error:", quotaError);
+      if (quotaError) {
+        // Se não for possível confirmar o limite, o pedido é recusado (nunca fica sem limite)
+        console.error("consume_question error (pedido recusado):", quotaError);
+        return jsonResponse({ error: "Serviço temporariamente indisponível. Tenta daqui a pouco." }, 503);
+      }
       const row = Array.isArray(quota) ? quota[0] : quota;
       if (row && row.ok === false) {
         // Pode ter Premium pago recente (Stripe) — confirmar antes de bloquear
@@ -292,10 +321,6 @@ serve(async (req) => {
       return aiErrorResponse(err);
     }
   } catch (e) {
-    console.error("mentor-ai error:", e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Erro desconhecido" }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return respostaErroInterno("mentor-ai", e, corsHeaders);
   }
 });

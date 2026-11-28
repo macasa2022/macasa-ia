@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@18.5.0";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { getStripeKey } from "../_shared/stripe-config.ts";
+import { ORIGEM_PERMITIDA, respostaErroInterno } from "../_shared/seguranca.ts";
 import {
   GRACE_DAYS,
   PAYMENT_METHODS,
@@ -14,11 +15,18 @@ import {
 // (cartão ou MB WAY) e devolve o link da página de pagamento da primeira fatura.
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ORIGEM_PERMITIDA,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-const PREMIUM_PRICE_ID = Deno.env.get("STRIPE_PREMIUM_PRICE_ID") || "price_1TIySVFe9lD6nlF4sh5D9WWP";
+// Preço do Premium. O valor de reserva é o preço de TESTE e só é usado com chaves de teste (sk_test_):
+// com uma chave real (sk_live_) o STRIPE_PREMIUM_PRICE_ID é obrigatório, para nunca cobrar o preço errado.
+const PRECO_TESTE = "price_1TIySVFe9lD6nlF4sh5D9WWP";
+function precoPremium(stripeKey: string): string | null {
+  const definido = Deno.env.get("STRIPE_PREMIUM_PRICE_ID");
+  if (definido) return definido;
+  return stripeKey.startsWith("sk_test_") ? PRECO_TESTE : null;
+}
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -37,6 +45,11 @@ serve(async (req) => {
 
     const stripeKey = getStripeKey();
     if (!stripeKey) return json({ error: "Os pagamentos ainda não estão configurados." }, 503);
+    const PREMIUM_PRICE_ID = precoPremium(stripeKey);
+    if (!PREMIUM_PRICE_ID) {
+      console.error("[CREATE-CHECKOUT] STRIPE_PREMIUM_PRICE_ID em falta com uma chave real do Stripe");
+      return json({ error: "Os pagamentos ainda não estão configurados." }, 503);
+    }
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
     const reqOpts = { apiVersion: STRIPE_API_VERSION_MBWAY } as Stripe.RequestOptions;
 
@@ -86,8 +99,6 @@ serve(async (req) => {
 
     return json({ url: invoice.hosted_invoice_url });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("[CREATE-CHECKOUT]", message);
-    return json({ error: message }, 500);
+    return respostaErroInterno("create-checkout", error, corsHeaders, "Não foi possível abrir o pagamento. Tenta novamente.");
   }
 });

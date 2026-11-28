@@ -1,9 +1,10 @@
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': ORIGEM_PERMITIDA,
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { sendEmail } from '../_shared/send-email.ts'
+import { ORIGEM_PERMITIDA, codigoSeisDigitos } from "../_shared/seguranca.ts";
 
 // Rate-limit configuration (ad-hoc, DB-based — not a substitute for proper infra)
 const MAX_SENDS_PER_HOUR = 3
@@ -95,7 +96,7 @@ Deno.serve(async (req) => {
         )
       }
 
-      const verificationCode = String(Math.floor(100000 + Math.random() * 900000))
+      const verificationCode = codigoSeisDigitos() // gerador criptográfico
 
       // Delete old codes for this email
       await supabase

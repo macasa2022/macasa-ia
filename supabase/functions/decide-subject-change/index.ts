@@ -1,7 +1,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { ORIGEM_PERMITIDA } from "../_shared/seguranca.ts";
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': ORIGEM_PERMITIDA,
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 

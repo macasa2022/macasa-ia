@@ -3,6 +3,7 @@ import Stripe from "https://esm.sh/stripe@18.5.0";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { getStripeKey } from "../_shared/stripe-config.ts";
 import { getStripePremium } from "../_shared/stripe-premium.ts";
+import { ORIGEM_PERMITIDA } from "../_shared/seguranca.ts";
 
 // Gestão de planos pelo admin.
 // - Premium manual (tabela manual_premium_members) funciona SEM Stripe.
@@ -10,7 +11,7 @@ import { getStripePremium } from "../_shared/stripe-premium.ts";
 //   podem ser canceladas no "↓ Gratuito".
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ORIGEM_PERMITIDA,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
